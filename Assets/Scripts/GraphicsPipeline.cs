@@ -5,11 +5,12 @@ using UnityEngine;
 public class GraphicsPipeline : MonoBehaviour
 {
     public GameObject ScreenGO;
+    public Texture2D textureFile;
     // Start is called once before the first execution of Update after the MonoBehaviour is created
     void Start()
     {
         Model mymodel = new Model();
-        mymodel.CreateUnityGameObject();
+        //mymodel.CreateUnityGameObject();
 
 
         //Vertices
@@ -360,18 +361,32 @@ public class GraphicsPipeline : MonoBehaviour
         return new Vector4(v.x / v.w,v.y/v.w,v.z,v.w);
     }
 
-    Vector2Int Pixelize(Vector4 v)
+    Vector2Int Pixelize(Vector2 v)
     {
         return new Vector2Int(Mathf.RoundToInt((v.x + 1)* 1023/2),Mathf.RoundToInt((v.y + 1) * 1023 / 2));
     }
 
 
-
+    private Texture2D Screen;
+    private float angle;
 
     // Update is called once per frame
     void Update()
     {
-        Matrix4x4 World = Matrix4x4.TRS(new Vector3(0, 0, 10), Quaternion.identity, Vector3.one);
+        if (textureFile == null)
+        {
+            Debug.LogError("textureFile is not assigned");
+            return;
+        }
+
+        if (Screen != null)
+        {
+            Destroy(Screen);
+        }
+
+        angle += 1f;
+        Matrix4x4 Trans = Matrix4x4.TRS(new Vector3(0, 0, 10), Quaternion.identity, Vector3.one);
+        Matrix4x4 World =Matrix4x4.TRS(new Vector3(0, 0, 10), Quaternion.AngleAxis(angle,Vector3.up), Vector3.one) * Trans;
         Matrix4x4 View = Matrix4x4.LookAt(Vector3.zero, new Vector3(0, 0, 10), Vector3.up);
         Matrix4x4 Proj = Matrix4x4.Perspective(90, 1, 1, 1000);
         Matrix4x4 Super = Proj * View * World;
@@ -380,37 +395,89 @@ public class GraphicsPipeline : MonoBehaviour
         List<Vector4> verts = Homog(mymodel.vertices);
         List<Vector4> Transformed = MatrixTransform(Super, verts);
 
-        List<Vector2Int> Pixels = new List<Vector2Int>();
+        List<Vector2> Projected = new List<Vector2>();
         foreach (Vector4 v in Transformed)
         {
-            Pixels.Add(Pixelize(Proj1(v)));
-
+            Vector4 p = Proj1(v);
+            Projected.Add(new Vector2(p.x, p.y));
         }
 
+        Screen = new Texture2D(1024, 1024);
 
+        for (int i = 0; i < mymodel.faces.Count; i++)
+        {
+            Vector3Int face = mymodel.faces[i];
 
-        Vector3Int Face = mymodel.faces[0];
-        Vector2Int v1 = Pixels[Face.x];
-        Vector2Int v2 = Pixels[Face.y];
-        Vector2Int v3 = Pixels[Face.z];
+            bool a = Transformed[face.x].w < 0;
+            bool b = Transformed[face.y].w < 0;
+            bool c = Transformed[face.z].w < 0;
+            if (!(a && b && c)) continue;
 
-        Texture2D Screen = new Texture2D(1024, 1024);
+            Vector3Int tex = mymodel.texture_index_list[i];
 
-
-        //DrawLine(Screen, v1, v2);
-        //DrawLine(Screen, v2, v3);
-        //DrawLine(Screen, v3, v1);
+            //DrawTexturedTriangle(Screen,
+            //    Pixelize(Projected[face.x]), Pixelize(Projected[face.y]), Pixelize(Projected[face.z]),
+            //    mymodel.text_coordinates[tex.x], mymodel.text_coordinates[tex.y], mymodel.text_coordinates[tex.z]);
+        }
 
         foreach (Vector3Int f in mymodel.faces)
         {
-            DrawLine(Screen, Pixels[f.x], Pixels[f.y]);
-            DrawLine(Screen, Pixels[f.y], Pixels[f.z]);
-            DrawLine(Screen, Pixels[f.z], Pixels[f.x]);
+            bool a = Transformed[f.x].w < 0;   // true = in front of the camera
+            bool b = Transformed[f.y].w < 0;
+            bool c = Transformed[f.z].w < 0;
+
+            if (a && b) DrawClippedLine(Screen, Projected[f.x], Projected[f.y]);
+            if (b && c) DrawClippedLine(Screen, Projected[f.y], Projected[f.z]);
+            if (c && a) DrawClippedLine(Screen, Projected[f.z], Projected[f.x]);
         }
 
         ScreenGO.GetComponent<Renderer>().material.mainTexture = Screen;
         Screen.Apply();
     }
+
+    private void DrawClippedLine(Texture2D screen, Vector2 s, Vector2 e)
+    {
+        if (!LineClip(ref s, ref e)) return;
+
+        DrawLine(screen, Pixelize(s), Pixelize(e));
+    }
+
+    //private void DrawTexturedTriangle(Texture2D screen, Vector2Int a2, Vector2Int b2, Vector2Int c2, Vector2 a_t, Vector2 b_t, Vector2 c_t)
+    //{
+    //    Vector2 A = b2 - a2;
+    //    Vector2 B = c2 - a2;
+    //    Vector2 A_t = b_t - a_t;
+    //    Vector2 B_t = c_t - a_t;
+
+    //    float denom = A.x * B.y - A.y * B.x;
+    //    if (denom == 0) return;
+
+    //    int minX = Mathf.Max(0, Mathf.Min(a2.x, Mathf.Min(b2.x, c2.x)));
+    //    int maxX = Mathf.Min(1023, Mathf.Max(a2.x, Mathf.Max(b2.x, c2.x)));
+    //    int minY = Mathf.Max(0, Mathf.Min(a2.y, Mathf.Min(b2.y, c2.y)));
+    //    int maxY = Mathf.Min(1023, Mathf.Max(a2.y, Mathf.Max(b2.y, c2.y)));
+
+    //    for (int y_p = minY; y_p <= maxY; y_p++)
+    //    {
+    //        for (int x_p = minX; x_p <= maxX; x_p++)
+    //        {
+    //            float x = x_p - a2.x;
+    //            float y = y_p - a2.y;
+
+    //            float r = (x * B.y - y * B.x) / denom;
+    //            float s = (A.x * y - x * A.y) / denom;
+
+    //            if (r >= 0 && s >= 0 && r + s <= 1)
+    //            {
+    //                Vector2 texture_point = a_t + r * A_t + s * B_t;
+    //                texture_point *= 512;
+    //                Color color = textureFile.GetPixel((int)texture_point.x, (int)texture_point.y);
+    //                screen.SetPixel(x_p, y_p, color);
+    //            }
+    //        }
+    //    }
+    //}
+
 
     private void DrawLine(Texture2D Screen, Vector2Int bs, Vector2Int be)
     {
@@ -420,4 +487,6 @@ public class GraphicsPipeline : MonoBehaviour
             Screen.SetPixel(point.x, point.y, Color.red);
         }
     }
+
+
 }
