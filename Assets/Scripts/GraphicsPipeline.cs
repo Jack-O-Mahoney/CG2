@@ -96,6 +96,9 @@ public class GraphicsPipeline : MonoBehaviour
         List<Vector4> FinalImage2 = MatrixTransform(EverythingMatrix, verts);
         Display("FinalImage2", FinalImage2);
 
+        DisplayDividedByW("FinalImage (Divided by W)", FinalImage);
+        DisplayDividedByW("FinalImage2 (Divided by W)", FinalImage2);
+
 
         Vector4[] pts = new Vector4[]
         {
@@ -166,6 +169,16 @@ public class GraphicsPipeline : MonoBehaviour
         foreach (Vector4 v in verts)
             print(v);
     }
+
+    private void DisplayDividedByW(string name, List<Vector4> verts)
+    {
+        print($"===== {name} =====");
+        foreach (Vector4 v in verts)
+        {
+            print($"{v.x / v.w:F4}, {v.y / v.w:F4}, {v.z / v.w:F4}, {v.w / v.w:F4}");
+        }
+    }
+
 
     private List<Vector4> Homog(List<Vector3> vertices)
     {
